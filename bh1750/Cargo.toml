@@ -1,0 +1,24 @@
+[package]
+name = "edrv-bh1750"
+documentation = "https://docs.rs/edrv-bh1750"
+description = "BH1750 ambient light sensor driver for embedded Rust (no_std, I2C)"
+keywords = ["bh1750", "bh1750fvi", "ambient-light", "lux", "no-std"]
+readme = "README.md"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+categories.workspace = true
+
+[dependencies]
+embedded-hal.workspace = true
+embedded-hal-async.workspace = true
+
+[features]
+default = []
+std = []
+
+[lints]
+workspace = true
