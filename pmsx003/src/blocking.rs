@@ -1,16 +1,17 @@
 //! Blocking-mode driver for Plantower PMSx003 particulate sensors.
 //!
-//! See the [crate documentation](crate) for the frame layout and the notes on
-//! field reliability.
+//! See the [crate documentation](crate) for the frame layouts, the supported
+//! models and the notes on field reliability.
 
 use embedded_io::{Read, ReadExactError};
 
-use crate::{Error, FRAME_LEN, Frame, HEADER, HeaderSync};
+use crate::{Config, Error, HEADER, HeaderSync, MAX_FRAME_LEN, MAX_PAYLOAD_LEN, Reading};
 
 /// PMSx003 driver, blocking.
 pub struct Pmsx003<UART> {
     uart: UART,
-    buffer: [u8; FRAME_LEN],
+    config: Config,
+    buffer: [u8; MAX_FRAME_LEN],
 }
 
 impl<UART> Pmsx003<UART>
@@ -18,10 +19,11 @@ where
     UART: Read,
 {
     /// Create a driver from any byte-stream transport.
-    pub fn new(uart: UART) -> Self {
+    pub fn new(uart: UART, config: Config) -> Self {
         Self {
             uart,
-            buffer: [0; FRAME_LEN],
+            config,
+            buffer: [0; MAX_FRAME_LEN],
         }
     }
 
@@ -35,19 +37,30 @@ where
     /// Frames that fail validation are skipped rather than returned, so this
     /// keeps reading until it has a good one. There is no timeout: a sensor that
     /// never sends anything blocks forever.
-    pub fn read_frame(&mut self) -> Result<Frame, Error<UART::Error>> {
+    pub fn read_frame(&mut self) -> Result<Reading, Error<UART::Error>> {
         loop {
             self.sync()?;
+
             self.buffer[0] = HEADER[0];
             self.buffer[1] = HEADER[1];
+            self.uart
+                .read_exact(&mut self.buffer[2..4])
+                .map_err(map_read_exact_error)?;
 
-            self.uart.read_exact(&mut self.buffer[2..]).map_err(|e| match e {
-                ReadExactError::UnexpectedEof => Error::UnexpectedEof,
-                ReadExactError::Other(e) => Error::Transport(e),
-            })?;
+            let payload_len = u16::from_be_bytes([self.buffer[2], self.buffer[3]]);
+            // An unknown length cannot be trusted; drop sync and hunt for the
+            // next header instead of blocking on a bogus byte count.
+            if payload_len as usize > MAX_PAYLOAD_LEN {
+                continue;
+            }
 
-            if let Some(frame) = Frame::parse(&self.buffer) {
-                return Ok(frame);
+            let end = 4 + payload_len as usize;
+            self.uart
+                .read_exact(&mut self.buffer[4..end])
+                .map_err(map_read_exact_error)?;
+
+            if let Some(reading) = Reading::parse(&self.buffer[..end], self.config.model) {
+                return Ok(reading);
             }
             // Bad frame: drop sync and hunt for the next header.
         }
@@ -67,5 +80,12 @@ where
                 return Ok(());
             }
         }
+    }
+}
+
+fn map_read_exact_error<E>(error: ReadExactError<E>) -> Error<E> {
+    match error {
+        ReadExactError::UnexpectedEof => Error::UnexpectedEof,
+        ReadExactError::Other(error) => Error::Transport(error),
     }
 }
