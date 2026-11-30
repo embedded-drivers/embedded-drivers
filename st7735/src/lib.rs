@@ -56,6 +56,15 @@ pub trait DisplaySpec {
     const OFFSETY: u16 = 0;
 
     const INVERTED: bool = false;
+
+    /// Value written to `MADCTL` during initialisation.
+    ///
+    /// The bits are `MY, MX, MV, ML, RGB, MH, D1, D0`. `MY` and `MX` mirror
+    /// the axes, `MV` exchanges them, and `RGB` selects BGR colour order when
+    /// set. The default keeps the orientation and colour order the built-in
+    /// specs expect. Override it in your own spec to rotate or mirror the
+    /// output, or to clear bit 3 for RGB order.
+    const MADCTL: u8 = 0b0110_1000;
 }
 
 /// Common 0.96" 160x80 display
@@ -129,7 +138,7 @@ impl<SPEC: DisplaySpec, SPI: embedded_hal_async::spi::SpiDevice, DC: OutputPin> 
 
         // BITS:
         // MY, MX, MV, ML, RGB, MH, D1, D0
-        self.send_command_data(cmds::MADCTL, &[0b0110_1000]).await?;
+        self.send_command_data(cmds::MADCTL, &[SPEC::MADCTL]).await?;
 
         self.send_command_data(cmds::COLMOD, &[0x05]).await?; // 16-bit/pixel
         self.send_command(cmds::DISPON).await?;

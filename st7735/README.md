@@ -15,6 +15,7 @@ This project is maintained by the embedded-drivers team. Our organization's goal
 
 - Display driver using SPI
 - Display driver using async SPI
+- Orientation and mirroring configurable through `DisplaySpec::MADCTL`
 
 ## Usage
 
