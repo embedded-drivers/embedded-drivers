@@ -748,14 +748,16 @@ impl<I2C: embedded_hal_async::i2c::I2c> BME680<I2C> {
         self.gas_heater_duration_ms = duration_ms;
     }
 
-    /// Write the 5-byte `0x71..=0x75` configuration block in one transaction.
+    /// Write the `0x71..=0x75` configuration registers.
+    ///
+    /// Bosch's `bme68x_set_regs` interleaves addresses and values into one
+    /// `[reg, val, reg, val, ...]` write: the BME680 does **not** auto-increment
+    /// its register pointer on I2C writes. Sending `[0x71, v0, v1, v2, v3, v4]`
+    /// only updates `0x71` — the oversampling / filter registers then stay at
+    /// their reset value of zero and no T/P/H conversion takes place.
     async fn write_config_block(&mut self, conf: &[u8; 5]) -> Result<(), Error<I2C::Error>> {
-        self.i2c
-            .write(
-                self.addr,
-                &[regs::CTRL_GAS_1, conf[0], conf[1], conf[2], conf[3], conf[4]],
-            )
-            .await?;
+        let interleaved = interleave_config_write(conf);
+        self.i2c.write(self.addr, &interleaved).await?;
 
         Ok(())
     }
@@ -778,6 +780,27 @@ impl<I2C: embedded_hal_async::i2c::I2c> BME680<I2C> {
         self.i2c.write(self.addr, &[reg, val]).await?;
         Ok(())
     }
+}
+
+/// Build the `[reg, value, reg, value, ...]` byte stream Bosch's
+/// `bme68x_set_regs` uses to program the `0x71..=0x75` config block.
+fn interleave_config_write(conf: &[u8; 5]) -> [u8; 10] {
+    let mut out = [0u8; 10];
+    for (i, (reg, value)) in [
+        regs::CTRL_GAS_1,
+        regs::CTRL_HUM,
+        0x73, // reserved, preserved from the read-back image
+        regs::CTRL_MEAS,
+        regs::CONFIG,
+    ]
+    .into_iter()
+    .zip(conf.iter().copied())
+    .enumerate()
+    {
+        out[i * 2] = reg;
+        out[i * 2 + 1] = value;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -983,5 +1006,27 @@ mod tests {
         assert_eq!(SOFT_RESET_COMMAND, 0xB6);
         assert_eq!(regs::CALIBRATION_LEN, 42);
         assert_eq!(regs::FIELD_LEN, 17);
+    }
+
+    #[test]
+    fn config_write_interleaves_addresses_and_values() {
+        // Regression: the BME680 does not auto-increment its register pointer
+        // on I2C writes. A burst of one address + N values leaves all but the
+        // first register at zero, so TPH oversampling never gets programmed.
+        assert_eq!(
+            interleave_config_write(&[0x90, 0x01, 0x00, 0x54, 0x08]),
+            [
+                regs::CTRL_GAS_1,
+                0x90,
+                regs::CTRL_HUM,
+                0x01,
+                0x73,
+                0x00,
+                regs::CTRL_MEAS,
+                0x54,
+                regs::CONFIG,
+                0x08,
+            ]
+        );
     }
 }
