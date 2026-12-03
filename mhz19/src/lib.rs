@@ -260,6 +260,8 @@ where
     }
 
     /// Turn automatic baseline correction on or off (`0x79`). Send-only.
+    /// ABC ships enabled and is wrong for sensors that never see fresh air, where
+    /// it drags readings down to 400 ppm; see `README.md` for the caveats.
     pub async fn set_auto_calibration(&mut self, enabled: bool) -> Result<(), Error<UART::Error>> {
         let value = if enabled { 0xA0 } else { 0x00 };
         self.send_only(cmds::ABC, value, 0x00, 0x00, 0x00, 0x00).await
