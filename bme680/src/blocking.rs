@@ -215,6 +215,13 @@ impl<I2C: embedded_hal::i2c::I2c> BME680<I2C> {
         Ok(())
     }
 
+    /// Borrow the raw I2C bus and the sensor address for one operation.
+    /// Escape hatch for registers the high-level API does not cover; bypasses the
+    /// driver's bookkeeping (see `README.md` for the interleaved-write caveat).
+    pub fn with_raw_bus<R>(&mut self, f: impl FnOnce(&mut I2C, u8) -> R) -> R {
+        f(&mut self.i2c, self.addr)
+    }
+
     /// Read one register.
     pub fn read_reg(&mut self, reg: u8) -> Result<u8, Error<I2C::Error>> {
         let mut buf = [0u8; 1];

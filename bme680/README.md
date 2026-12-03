@@ -27,6 +27,24 @@ This project is maintained by the embedded-drivers team. Our organization's goal
 - Configurable gas heater profile via `set_gas_heater(target_celsius, duration_ms)`.
 - Raw register access: `read_reg`, `read_regs` and `write_reg`.
 
+## Raw bus access
+
+For register work the high-level API does not cover (for example, an external
+algorithm such as Bosch BSEC controlling the gas heater), both drivers expose
+`with_raw_bus`:
+
+```rust,ignore
+sensor.with_raw_bus(async |bus, addr| bus.write(addr, &burst).await).await?;
+// blocking flavour:
+sensor.with_raw_bus(|bus, addr| bus.write(addr, &burst))?;
+```
+
+The closure borrows the bus for its own duration, so the sensor cannot be used
+concurrently through the safe API. Raw access bypasses the driver's own
+bookkeeping: cached calibration data and heater settings are not updated. The
+BME680 does **not** auto-increment its register pointer on writes, so a
+multi-register write must be interleaved as `[reg, value, reg, value, ...]`.
+
 ## Wiring
 
 The BME680 speaks I2C when `CSB` is tied high, and its address is selected by the
