@@ -241,3 +241,66 @@ impl<I2C: embedded_hal::i2c::I2c> BME680<I2C> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use embedded_hal::i2c::{ErrorKind, ErrorType, I2c};
+
+    use super::*;
+
+    struct MockI2c {
+        address: Option<u8>,
+        bytes: [u8; 4],
+        len: usize,
+    }
+
+    impl MockI2c {
+        fn new() -> Self {
+            Self {
+                address: None,
+                bytes: [0; 4],
+                len: 0,
+            }
+        }
+    }
+
+    impl ErrorType for MockI2c {
+        type Error = ErrorKind;
+    }
+
+    impl I2c for MockI2c {
+        fn read(&mut self, _address: u8, _bytes: &mut [u8]) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        fn write(&mut self, address: u8, bytes: &[u8]) -> Result<(), Self::Error> {
+            self.address = Some(address);
+            self.len = bytes.len();
+            self.bytes[..bytes.len()].copy_from_slice(bytes);
+            Ok(())
+        }
+
+        fn transaction(
+            &mut self,
+            _address: u8,
+            _operations: &mut [embedded_hal::i2c::Operation<'_>],
+        ) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn with_raw_bus_passes_the_bus_and_address_through() {
+        let mut sensor = BME680::new(MockI2c::new(), crate::ADDRESS_ALT);
+        let seen = sensor
+            .with_raw_bus(|bus, address| {
+                bus.write(address, &[regs::CTRL_HUM, 0x01])?;
+                Ok::<_, ErrorKind>(address)
+            })
+            .unwrap();
+
+        assert_eq!(seen, crate::ADDRESS_ALT);
+        assert_eq!(sensor.i2c.address, Some(crate::ADDRESS_ALT));
+        assert_eq!(&sensor.i2c.bytes[..sensor.i2c.len], &[regs::CTRL_HUM, 0x01]);
+    }
+}

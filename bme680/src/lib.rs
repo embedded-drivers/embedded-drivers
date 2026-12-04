@@ -812,6 +812,11 @@ fn interleave_config_write(conf: &[u8; 5]) -> [u8; 10] {
 
 #[cfg(test)]
 mod tests {
+    use core::future::Future;
+    use core::task::Poll;
+
+    use embedded_hal_async::i2c::I2c;
+
     use super::*;
 
     /// Real-sensor calibration dump, used by Pimoroni's own compensation tests
@@ -1035,5 +1040,69 @@ mod tests {
                 0x08,
             ]
         );
+    }
+
+    struct MockI2c {
+        address: Option<u8>,
+        bytes: [u8; 4],
+        len: usize,
+    }
+
+    impl MockI2c {
+        fn new() -> Self {
+            Self {
+                address: None,
+                bytes: [0; 4],
+                len: 0,
+            }
+        }
+    }
+
+    impl embedded_hal_async::i2c::ErrorType for MockI2c {
+        type Error = embedded_hal_async::i2c::ErrorKind;
+    }
+
+    impl I2c for MockI2c {
+        async fn read(&mut self, _address: u8, _bytes: &mut [u8]) -> Result<(), Self::Error> {
+            Ok(())
+        }
+
+        async fn write(&mut self, address: u8, bytes: &[u8]) -> Result<(), Self::Error> {
+            self.address = Some(address);
+            self.len = bytes.len();
+            self.bytes[..bytes.len()].copy_from_slice(bytes);
+            Ok(())
+        }
+
+        async fn transaction(
+            &mut self,
+            _address: u8,
+            _operations: &mut [embedded_hal_async::i2c::Operation<'_>],
+        ) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let mut future = core::pin::pin!(future);
+        let mut context = core::task::Context::from_waker(core::task::Waker::noop());
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(output) => output,
+            Poll::Pending => panic!("the mock I2C never yields"),
+        }
+    }
+
+    #[test]
+    fn with_raw_bus_passes_the_bus_and_address_through() {
+        let mut sensor = BME680::new(MockI2c::new(), ADDRESS_ALT);
+        let seen = block_on(sensor.with_raw_bus(async |bus, address| {
+            bus.write(address, &[regs::CTRL_HUM, 0x01]).await?;
+            Ok::<_, embedded_hal_async::i2c::ErrorKind>(address)
+        }))
+        .unwrap();
+
+        assert_eq!(seen, ADDRESS_ALT);
+        assert_eq!(sensor.i2c.address, Some(ADDRESS_ALT));
+        assert_eq!(&sensor.i2c.bytes[..sensor.i2c.len], &[regs::CTRL_HUM, 0x01]);
     }
 }
