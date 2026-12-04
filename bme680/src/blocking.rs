@@ -205,12 +205,12 @@ impl<I2C: embedded_hal::i2c::I2c> BME680<I2C> {
         self.gas_heater_duration_ms = duration_ms;
     }
 
-    /// Write the 5-byte `0x71..=0x75` configuration block in one transaction.
+    /// Write the `0x71..=0x75` config block as interleaved `[reg, value, ...]`.
+    ///
+    /// The BME680 does not auto-increment its register pointer on writes.
     fn write_config_block(&mut self, conf: &[u8; 5]) -> Result<(), Error<I2C::Error>> {
-        self.i2c.write(
-            self.addr,
-            &[regs::CTRL_GAS_1, conf[0], conf[1], conf[2], conf[3], conf[4]],
-        )?;
+        let interleaved = crate::interleave_config_write(conf);
+        self.i2c.write(self.addr, &interleaved)?;
 
         Ok(())
     }
@@ -250,7 +250,7 @@ mod tests {
 
     struct MockI2c {
         address: Option<u8>,
-        bytes: [u8; 4],
+        bytes: [u8; 10],
         len: usize,
     }
 
@@ -258,7 +258,7 @@ mod tests {
         fn new() -> Self {
             Self {
                 address: None,
-                bytes: [0; 4],
+                bytes: [0; 10],
                 len: 0,
             }
         }
@@ -302,5 +302,30 @@ mod tests {
         assert_eq!(seen, crate::ADDRESS_ALT);
         assert_eq!(sensor.i2c.address, Some(crate::ADDRESS_ALT));
         assert_eq!(&sensor.i2c.bytes[..sensor.i2c.len], &[regs::CTRL_HUM, 0x01]);
+    }
+
+    #[test]
+    fn config_write_interleaves_addresses_and_values() {
+        // Regression: the BME680 does not auto-increment its register pointer
+        // on I2C writes. A burst of one address + N values would leave all but
+        // the first register at zero.
+        let mut sensor = BME680::new(MockI2c::new(), ADDRESS);
+        sensor.write_config_block(&[0x90, 0x01, 0x00, 0x54, 0x08]).unwrap();
+
+        assert_eq!(
+            &sensor.i2c.bytes[..sensor.i2c.len],
+            &[
+                regs::CTRL_GAS_1,
+                0x90,
+                regs::CTRL_HUM,
+                0x01,
+                0x73,
+                0x00,
+                regs::CTRL_MEAS,
+                0x54,
+                regs::CONFIG,
+                0x08,
+            ]
+        );
     }
 }

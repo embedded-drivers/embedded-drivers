@@ -792,7 +792,7 @@ impl<I2C: embedded_hal_async::i2c::I2c> BME680<I2C> {
 
 /// Build the `[reg, value, reg, value, ...]` byte stream Bosch's
 /// `bme68x_set_regs` uses to program the `0x71..=0x75` config block.
-fn interleave_config_write(conf: &[u8; 5]) -> [u8; 10] {
+pub(crate) fn interleave_config_write(conf: &[u8; 5]) -> [u8; 10] {
     let mut out = [0u8; 10];
     for (i, (reg, value)) in [
         regs::CTRL_GAS_1,
