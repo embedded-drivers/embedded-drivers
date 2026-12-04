@@ -33,11 +33,9 @@
 //!
 //! # Resynchronising
 //!
-//! `read_co2` reads exactly nine bytes. If a read is interrupted mid-frame the
-//! next attempt will be offset by a byte or two and fail the start-byte or
-//! checksum check. There is no way to drain the input through `embedded-io`
-//! without a readiness trait, so the application should reset the transport
-//! (or discard input) after such a failure.
+//! Responses are found byte by byte: junk before a `0xFF` start byte is
+//! skipped, and an invalid candidate slides the window one byte instead of
+//! losing the frame. `README.md` has the details and the remaining limits.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -50,6 +48,83 @@ pub const ADDRESS: u8 = 0x01;
 /// Packet framing.
 pub const START_BYTE: u8 = 0xFF;
 pub const PACKET_LEN: usize = 9;
+
+/// Upper bound on bytes scanned for one response. A real frame needs 9; the rest
+/// covers skipping a partial stale frame at 9600 baud without hanging forever.
+const MAX_SCAN_BYTES: u32 = 64;
+
+/// Byte-at-a-time frame finder; see `README.md` for the resync strategy.
+pub(crate) struct FrameSync {
+    buf: [u8; PACKET_LEN],
+    filled: usize,
+    scanned: u32,
+    /// Echo byte a valid frame must carry.
+    command: u8,
+    last_error: FrameError,
+}
+
+/// A framing problem, independent of the transport's error type so the finder
+/// stays non-generic and `Copy`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameError {
+    BadStartByte(u8),
+    WrongCommand { expected: u8, got: u8 },
+    BadChecksum { expected: u8, got: u8 },
+}
+
+impl<E> From<FrameError> for Error<E> {
+    fn from(error: FrameError) -> Self {
+        match error {
+            FrameError::BadStartByte(byte) => Error::BadStartByte(byte),
+            FrameError::WrongCommand { expected, got } => Error::WrongCommand { expected, got },
+            FrameError::BadChecksum { expected, got } => Error::BadChecksum { expected, got },
+        }
+    }
+}
+
+/// Outcome of the frame search: a whole packet, or the last framing error seen.
+pub(crate) type SyncResult = Result<[u8; PACKET_LEN], FrameError>;
+
+impl FrameSync {
+    pub(crate) fn new(command: u8) -> Self {
+        Self {
+            buf: [0u8; PACKET_LEN],
+            filled: 0,
+            scanned: 0,
+            command,
+            last_error: FrameError::BadStartByte(0),
+        }
+    }
+
+    /// Feed one byte. `None` means keep reading; `Some` is the outcome.
+    pub(crate) fn push(&mut self, byte: u8) -> Option<SyncResult> {
+        self.scanned += 1;
+        if self.scanned > MAX_SCAN_BYTES {
+            return Some(Err(self.last_error));
+        }
+
+        if self.filled == PACKET_LEN {
+            self.buf.copy_within(1.., 0);
+            self.filled -= 1;
+        }
+        self.buf[self.filled] = byte;
+        self.filled += 1;
+
+        // Only a window that starts at a start byte is a candidate frame; any
+        // other window is just junk sliding through.
+        if self.filled < PACKET_LEN || self.buf[0] != START_BYTE {
+            return None;
+        }
+
+        match validate_frame(&self.buf, self.command) {
+            Ok(()) => Some(Ok(self.buf)),
+            Err(e) => {
+                self.last_error = e;
+                None
+            }
+        }
+    }
+}
 
 /// Command bytes.
 pub mod cmds {
@@ -100,6 +175,29 @@ pub fn build_command(command: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8) -> [u8
     let mut packet = [START_BYTE, ADDRESS, command, b3, b4, b5, b6, b7, 0x00];
     packet[PACKET_LEN - 1] = checksum(&packet);
     packet
+}
+
+/// Check start byte, command echo and checksum of a candidate frame.
+pub(crate) fn validate_frame(packet: &[u8; PACKET_LEN], command: u8) -> Result<(), FrameError> {
+    if packet[0] != START_BYTE {
+        return Err(FrameError::BadStartByte(packet[0]));
+    }
+    if packet[1] != command {
+        return Err(FrameError::WrongCommand {
+            expected: command,
+            got: packet[1],
+        });
+    }
+
+    let expected = checksum(packet);
+    if packet[PACKET_LEN - 1] != expected {
+        return Err(FrameError::BadChecksum {
+            expected,
+            got: packet[PACKET_LEN - 1],
+        });
+    }
+
+    Ok(())
 }
 
 /// A decoded `0x86` response.
@@ -199,36 +297,23 @@ where
     async fn receive(&mut self) -> Result<(), Error<UART::Error>> {
         use embedded_io_async::ReadExactError;
 
-        self.uart.read_exact(&mut self.response).await.map_err(|e| match e {
-            ReadExactError::UnexpectedEof => Error::UnexpectedEof,
-            ReadExactError::Other(e) => Error::Transport(e),
-        })?;
+        let mut sync = FrameSync::new(self.command);
+        let mut byte = [0u8; 1];
+        loop {
+            self.uart.read_exact(&mut byte).await.map_err(|e| match e {
+                ReadExactError::UnexpectedEof => Error::UnexpectedEof,
+                ReadExactError::Other(e) => Error::Transport(e),
+            })?;
 
-        self.validate()
-    }
-
-    fn validate(&self) -> Result<(), Error<UART::Error>> {
-        let packet = &self.response;
-
-        if packet[0] != START_BYTE {
-            return Err(Error::BadStartByte(packet[0]));
+            match sync.push(byte[0]) {
+                None => {}
+                Some(Ok(frame)) => {
+                    self.response = frame;
+                    return Ok(());
+                }
+                Some(Err(e)) => return Err(e.into()),
+            }
         }
-        if packet[1] != self.command {
-            return Err(Error::WrongCommand {
-                expected: self.command,
-                got: packet[1],
-            });
-        }
-
-        let expected = checksum(packet);
-        if packet[PACKET_LEN - 1] != expected {
-            return Err(Error::BadChecksum {
-                expected,
-                got: packet[PACKET_LEN - 1],
-            });
-        }
-
-        Ok(())
     }
 
     /// Read the CO2 concentration (`0x86`).
@@ -313,5 +398,93 @@ mod tests {
         assert_eq!(reading.co2_ppm, 410);
         assert_eq!(reading.temperature_c, 32);
         assert_eq!(reading.status, 0);
+    }
+
+    fn frame_bytes(ppm: u16) -> [u8; PACKET_LEN] {
+        let [high, low] = ppm.to_be_bytes();
+        let mut packet = [0xFF, cmds::READ_CO2, high, low, 0x48, 0x00, 0x00, 0x00, 0x00];
+        packet[8] = checksum(&packet);
+        packet
+    }
+
+    /// Feed a byte stream to a fresh `FrameSync` and return the first outcome.
+    fn sync_stream(bytes: &[u8]) -> Option<SyncResult> {
+        let mut sync = FrameSync::new(cmds::READ_CO2);
+        for &byte in bytes {
+            if let Some(outcome) = sync.push(byte) {
+                return Some(outcome);
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn accepts_a_clean_frame() {
+        let frame = frame_bytes(410);
+        let found = sync_stream(&frame).expect("frame must be found").unwrap();
+        assert_eq!(found, frame);
+    }
+
+    #[test]
+    fn skips_leading_garbage() {
+        // A partially drained stale frame, then a complete valid one.
+        let frame = frame_bytes(410);
+        let mut stream = [0x00u8, 0x86, 0x01].to_vec();
+        stream.extend_from_slice(&frame);
+
+        let found = sync_stream(&stream).expect("frame must be found").unwrap();
+        assert_eq!(found, frame);
+    }
+
+    #[test]
+    fn survives_a_start_byte_inside_the_data() {
+        // 511 ppm is 0x01FF, so the low data byte is a start byte. A finder that
+        // resynchronised on it would lose the real frame.
+        let frame = frame_bytes(511);
+        assert_eq!(frame[3], 0xFF);
+
+        let found = sync_stream(&frame).expect("frame must be found").unwrap();
+        assert_eq!(Reading::from_packet(&found).co2_ppm, 511);
+    }
+
+    #[test]
+    fn skips_a_frame_for_another_command() {
+        let mut stale = frame_bytes(410);
+        stale[1] = cmds::ABC;
+        stale[8] = checksum(&stale);
+
+        let frame = frame_bytes(612);
+        let mut stream = stale.to_vec();
+        stream.extend_from_slice(&frame);
+
+        let found = sync_stream(&stream).expect("frame must be found").unwrap();
+        assert_eq!(Reading::from_packet(&found).co2_ppm, 612);
+    }
+
+    #[test]
+    fn reports_the_last_framing_error_when_the_budget_runs_out() {
+        let mut frame = frame_bytes(410);
+        frame[1] = cmds::ABC;
+        frame[8] = checksum(&frame);
+
+        // A lone stale frame, then silence: the finder shifts it byte by byte
+        // and, with no real frame to find, must report what went wrong.
+        let mut stream = frame.to_vec();
+        stream.resize(MAX_SCAN_BYTES as usize + 8, 0);
+
+        match sync_stream(&stream) {
+            Some(Err(FrameError::WrongCommand { expected, got })) => {
+                assert_eq!(expected, cmds::READ_CO2);
+                assert_eq!(got, cmds::ABC);
+            }
+            other => panic!("expected WrongCommand, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn gives_up_after_the_scan_budget() {
+        // No start byte anywhere: the search must terminate rather than spin.
+        let stream = [0u8; MAX_SCAN_BYTES as usize + 8];
+        assert!(sync_stream(&stream).is_some_and(|r| r.is_err()));
     }
 }

@@ -8,7 +8,7 @@
 
 use embedded_io::{Read, ReadExactError, Write};
 
-use crate::{Error, PACKET_LEN, Reading, START_BYTE, build_command, checksum, cmds};
+use crate::{Error, FrameSync, PACKET_LEN, Reading, build_command, cmds};
 
 /// MH-Z19 driver, blocking.
 pub struct MHZ19<UART> {
@@ -58,36 +58,23 @@ where
 
     /// Read one response packet and validate it.
     fn receive(&mut self) -> Result<(), Error<UART::Error>> {
-        self.uart.read_exact(&mut self.response).map_err(|e| match e {
-            ReadExactError::UnexpectedEof => Error::UnexpectedEof,
-            ReadExactError::Other(e) => Error::Transport(e),
-        })?;
+        let mut sync = FrameSync::new(self.command);
+        let mut byte = [0u8; 1];
+        loop {
+            self.uart.read_exact(&mut byte).map_err(|e| match e {
+                ReadExactError::UnexpectedEof => Error::UnexpectedEof,
+                ReadExactError::Other(e) => Error::Transport(e),
+            })?;
 
-        self.validate()
-    }
-
-    fn validate(&self) -> Result<(), Error<UART::Error>> {
-        let packet = &self.response;
-
-        if packet[0] != START_BYTE {
-            return Err(Error::BadStartByte(packet[0]));
+            match sync.push(byte[0]) {
+                None => {}
+                Some(Ok(frame)) => {
+                    self.response = frame;
+                    return Ok(());
+                }
+                Some(Err(e)) => return Err(e.into()),
+            }
         }
-        if packet[1] != self.command {
-            return Err(Error::WrongCommand {
-                expected: self.command,
-                got: packet[1],
-            });
-        }
-
-        let expected = checksum(packet);
-        if packet[PACKET_LEN - 1] != expected {
-            return Err(Error::BadChecksum {
-                expected,
-                got: packet[PACKET_LEN - 1],
-            });
-        }
-
-        Ok(())
     }
 
     /// Read the CO2 concentration (`0x86`).

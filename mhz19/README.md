@@ -53,11 +53,26 @@ The setting persists in the sensor's EEPROM, though some clone firmwares reset
 it, so re-sending at boot is harmless. Calibration writes persistent state, so
 keep it out of periodic read loops.
 
-## Timeouts
+## Timeouts and resynchronisation
 
 `embedded-io` has no timeout concept, so `read_co2` blocks until the transport
-delivers nine bytes. Wrap the transport or the call in a timeout in the
-application if a missing sensor must not hang the caller.
+delivers a frame. Wrap the transport or the call in a timeout in the application
+if a missing sensor must not hang the caller.
+
+Responses are located byte by byte rather than assumed to start at the first
+byte read: the driver skips anything before a `0xFF` start byte, validates the
+candidate frame, and slides the window one byte instead of discarding it when
+the frame is invalid. A half-drained frame left over from an earlier attempt is
+therefore skipped, and a `0xFF` inside a reading's data byte cannot throw the
+search off. The scan gives up after 64 bytes and returns the last framing
+error seen, so a stream of garbage costs one bounded exchange rather than an
+endless search. A silent sensor still blocks in `read_exact`; the timeout above
+is what bounds that case.
+
+There is no way to discard buffered input through `embedded-io`, so a complete
+stale response can still be read as if it answered the current command. The
+echo byte catches that only when the stale response belongs to a different
+command.
 
 ## Maintenance
 
