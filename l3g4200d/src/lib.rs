@@ -5,6 +5,9 @@ use embedded_hal_async::delay::DelayNs;
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod regs {
     pub const WHO_AM_I: u8 = 0x0F;
 

@@ -58,6 +58,9 @@ const MEASUREMENT_POLL_LIMIT_MS: u32 = 20;
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod regs {
     pub const TEMP_MSB: u8 = 0xFA;
     pub const TEMP_LSB: u8 = 0xFB;

@@ -12,6 +12,9 @@
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Default (factory) 7-bit I2C address of the VL53L0X.
 pub const PRIMARY_ADDRESS: u8 = 0x29;
 

@@ -38,6 +38,9 @@ use embedded_hal_async::spi::Operation;
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Value expected in the product ID register ([`regs::PRODUCT_ID`]).
 pub const PRODUCT_ID: u8 = 0x3E;
 

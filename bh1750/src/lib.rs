@@ -16,6 +16,9 @@ use embedded_hal_async::delay::DelayNs;
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Default 7-bit I2C address, selected by tying `ADDR` low.
 pub const ADDRESS: u8 = 0x23;
 
