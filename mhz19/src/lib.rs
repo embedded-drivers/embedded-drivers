@@ -41,6 +41,9 @@
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// The sensor's address byte. MH-Z19 sensors are point-to-point, so this is a
 /// constant rather than something to configure.
 pub const ADDRESS: u8 = 0x01;
