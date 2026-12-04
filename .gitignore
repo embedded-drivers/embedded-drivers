@@ -2,3 +2,6 @@
 Cargo.lock
 __pycache__/
 *.pyc
+
+# Local design notes and specs; working files, not part of the repository.
+/local-docs/
