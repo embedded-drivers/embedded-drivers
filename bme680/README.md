@@ -41,9 +41,11 @@ sensor.with_raw_bus(|bus, addr| bus.write(addr, &burst))?;
 
 The sensor is borrowed for the duration of the call, so the safe API cannot be
 used concurrently. Raw access bypasses the driver's own bookkeeping: cached
-calibration data and heater settings are not updated. The BME680 does **not**
-auto-increment its register pointer on writes, so a multi-register write must be
-interleaved as `[reg, value, reg, value, ...]`.
+calibration data is not updated, and `measure()` re-applies the heater profile
+configured through `set_gas_heater`, overwriting heater registers changed via
+raw access. The BME680 does **not** auto-increment its register pointer on
+writes, so a multi-register write must be interleaved as
+`[reg, value, reg, value, ...]`.
 
 ## Wiring
 

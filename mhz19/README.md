@@ -34,19 +34,23 @@ no longer pushes a reading well over 2000 ppm for a few seconds, the baseline ha
 drifted.
 
 For such a sensor, disable ABC once with `set_auto_calibration(false)` and
-calibrate the zero point in fresh air. Disabling stops further drift but does not
-repair a baseline that has already shifted, so calibrate first (or immediately
-after). Sensors that do see fresh air daily should keep ABC enabled.
+calibrate the zero point in fresh air, letting the sensor sit in **~400 ppm air
+for at least 20 minutes** first (the same precondition as `calibrate_zero`).
+Disabling stops further drift but does not repair a baseline that has already
+shifted, so calibrate first (or immediately after). Sensors that do see fresh
+air daily should keep ABC enabled.
 
 All three commands (`0x79`, `0x87`, `0x88`) are **send-only** in this driver,
 because the datasheet specifies that the sensor does not acknowledge them. A
 successful call means the bytes reached the UART, not that the sensor applied
 them; confirm the effect by watching later readings.
 
-```rust
-sensor.set_auto_calibration(false).await?; // 0x79 0x00, ABC off
-sensor.set_auto_calibration(true).await?;  // 0x79 0xA0, ABC on
-sensor.calibrate_zero().await?;            // 0x87, only in ~400 ppm air
+```rust,ignore
+// After 20 minutes in fresh air, for a sensor that never sees fresh air daily:
+sensor.calibrate_zero().await?;             // 0x87, bakes in the ~400 ppm baseline
+sensor.set_auto_calibration(false).await?;  // 0x79 0x00, stop further ABC drift
+// For a sensor that does see fresh air daily, leave ABC enabled instead:
+// sensor.set_auto_calibration(true).await?; // 0x79 0xA0, ABC on
 ```
 
 The setting persists in the sensor's EEPROM, though some clone firmwares reset

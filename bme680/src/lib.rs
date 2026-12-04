@@ -4,8 +4,9 @@
 //! (`bme68x.c`, BSD-3-Clause), which is also the reference for the register map.
 //! The sensor's own state machine is deliberately not reproduced: this driver
 //! exposes a small, idiomatic `embedded-hal` API instead. Raw register access is
-//! available through [`BME680::read_reg`], [`BME680::read_regs`] and
-//! [`BME680::write_reg`] for anything the high-level API does not cover.
+//! available through [`BME680::read_reg`], [`BME680::read_regs`],
+//! [`BME680::write_reg`] and [`BME680::with_raw_bus`] for anything the high-level
+//! API does not cover.
 //!
 //! Only the **BME680** (Bosch `BME68X_VARIANT_GAS_LOW`) gas path is implemented.
 //! The integer ("no FPU") Bosch compensation is used, so the driver itself does
