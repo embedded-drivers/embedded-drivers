@@ -31,6 +31,9 @@ use embedded_hal::digital::OutputPin;
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod cmds {
     // Fundamental Commands
     pub const SET_COLUMN_ADDRESS: u8 = 0x15;

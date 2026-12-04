@@ -57,3 +57,9 @@ at your option.
 ## Contribution Guide
 
 We welcome all kinds of contributions from the community to help improve and expand our collection of embedded drivers.
+
+Every crate exports `pub const VERSION: &str = env!("CARGO_PKG_VERSION")`, so
+applications can report the driver version (for example in a Prometheus `*_info`
+series) without hard-coding it or parsing `Cargo.lock`. New crates should keep
+this, along with the usual async/blocking split and `unsafe_code = "forbid"`.
+

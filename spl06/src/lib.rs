@@ -50,6 +50,9 @@ use embedded_hal_async::delay::DelayNs;
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// I2C address with `SDO` high - the sensor's **default** address.
 ///
 /// SPL06-001/-007 datasheet, section 5.3.1: "The sensor's address is `0x77`

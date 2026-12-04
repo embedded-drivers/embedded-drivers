@@ -31,6 +31,9 @@ use embedded_hal_async::delay::DelayNs;
 
 pub mod blocking;
 
+/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// Default 7-bit I2C address, selected when SDO is tied low.
 pub const ADDRESS: u8 = 0x76;
 /// Alternative 7-bit I2C address, selected when SDO is tied high.
@@ -38,9 +41,6 @@ pub const ADDRESS_ALT: u8 = 0x77;
 
 /// Value expected in the chip ID register (`0xD0`).
 pub const CHIP_ID: u8 = 0x61;
-
-/// Version of this crate, from its own manifest. Handy for `*_info` metrics.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Ambient temperature, in degrees Celsius, used to compute the heater
 /// resistance. Bosch's `calc_res_heat` is the only compensation step that needs
