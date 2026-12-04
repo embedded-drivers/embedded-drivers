@@ -30,7 +30,7 @@ This project is maintained by the embedded-drivers team. Our organization's goal
 ## Raw bus access
 
 For register work the high-level API does not cover (for example, an external
-algorithm such as Bosch BSEC controlling the gas heater), both drivers expose
+algorithm such as Bosch BSEC), both the async and blocking APIs expose
 `with_raw_bus`:
 
 ```rust,ignore
@@ -39,11 +39,11 @@ sensor.with_raw_bus(async |bus, addr| bus.write(addr, &burst).await).await?;
 sensor.with_raw_bus(|bus, addr| bus.write(addr, &burst))?;
 ```
 
-The closure borrows the bus for its own duration, so the sensor cannot be used
-concurrently through the safe API. Raw access bypasses the driver's own
-bookkeeping: cached calibration data and heater settings are not updated. The
-BME680 does **not** auto-increment its register pointer on writes, so a
-multi-register write must be interleaved as `[reg, value, reg, value, ...]`.
+The sensor is borrowed for the duration of the call, so the safe API cannot be
+used concurrently. Raw access bypasses the driver's own bookkeeping: cached
+calibration data and heater settings are not updated. The BME680 does **not**
+auto-increment its register pointer on writes, so a multi-register write must be
+interleaved as `[reg, value, reg, value, ...]`.
 
 ## Wiring
 
