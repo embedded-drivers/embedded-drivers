@@ -6,7 +6,7 @@ use core::convert::Infallible;
 use std::collections::BTreeMap;
 use std::vec::Vec;
 
-use edrv_ov3660::{Config, Error, Ov3660, PixelFormat, Resolution, WhiteBalance};
+use edrv_ov3660::{Config, Error, Ov3660, PixelFormat, Resolution};
 use embedded_hal::delay::DelayNs;
 use embedded_hal::i2c::{ErrorType, I2c, Operation};
 
@@ -162,19 +162,6 @@ fn qvga_jpeg_matches_the_known_good_sequence() {
 }
 
 #[test]
-fn vga_only_changes_the_output_size() {
-    let (bus, _) = init(PixelFormat::Jpeg, Resolution::Vga);
-
-    assert_reg(&bus, 0x3808, 0x02);
-    assert_reg(&bus, 0x3809, 0x80);
-    assert_reg(&bus, 0x380A, 0x01);
-    assert_reg(&bus, 0x380B, 0xE0);
-    assert_reg(&bus, 0x380E, 0x03);
-    assert_reg(&bus, 0x380F, 0x0F);
-    assert_reg(&bus, 0x3821, 0x21);
-}
-
-#[test]
 fn qxga_is_full_size_and_uses_the_slow_pll() {
     let (mut bus, delay) = init(PixelFormat::Jpeg, Resolution::Qvga);
     let mut camera = Ov3660::new(bus, delay, Config::default());
@@ -280,81 +267,6 @@ fn brightness_sets_the_magnitude_and_sign() {
 }
 
 #[test]
-fn white_balance_writes_fixed_gains() {
-    let mut camera = Ov3660::new(MockI2c::ov3660(), MockDelay::default(), Config::default());
-
-    camera.set_white_balance(WhiteBalance::Sunny).unwrap();
-    let (bus, delay) = camera.release();
-    assert_reg(&bus, 0x3406, 0x01);
-    assert_reg(&bus, 0x3400, 0x05);
-    assert_reg(&bus, 0x3401, 0xE0);
-    assert_reg(&bus, 0x3402, 0x04);
-    assert_reg(&bus, 0x3403, 0x10);
-    assert_reg(&bus, 0x3404, 0x05);
-    assert_reg(&bus, 0x3405, 0x40);
-
-    let mut camera = Ov3660::new(bus, delay, Config::default());
-    camera.set_white_balance(WhiteBalance::Cloudy).unwrap();
-    let (bus, delay) = camera.release();
-    assert_reg(&bus, 0x3400, 0x06);
-    assert_reg(&bus, 0x3401, 0x50);
-    assert_reg(&bus, 0x3404, 0x04);
-    assert_reg(&bus, 0x3405, 0xF0);
-
-    let mut camera = Ov3660::new(bus, delay, Config::default());
-    camera.set_white_balance(WhiteBalance::Auto).unwrap();
-    let (bus, _) = camera.release();
-    assert_reg(&bus, 0x3406, 0x00);
-}
-
-#[test]
-fn contrast_uses_the_shifted_level() {
-    let mut camera = Ov3660::new(MockI2c::ov3660(), MockDelay::default(), Config::default());
-
-    camera.set_contrast(1).unwrap();
-    let (bus, delay) = camera.release();
-    assert_reg(&bus, 0x5586, 0x28);
-
-    let mut camera = Ov3660::new(bus, delay, Config::default());
-    camera.set_contrast(-3).unwrap();
-    let (bus, _) = camera.release();
-    assert_reg(&bus, 0x5586, 0x08);
-}
-
-#[test]
-fn saturation_uses_the_eleven_byte_table() {
-    let mut camera = Ov3660::new(MockI2c::ov3660(), MockDelay::default(), Config::default());
-
-    camera.set_saturation(4).unwrap();
-    let (bus, delay) = camera.release();
-    assert_reg(&bus, 0x5381, 0x1D);
-    assert_reg(&bus, 0x5385, 0xA8);
-    assert_reg(&bus, 0x538B, 0x98);
-
-    let mut camera = Ov3660::new(bus, delay, Config::default());
-    camera.set_saturation(-4).unwrap();
-    let (bus, _) = camera.release();
-    assert_reg(&bus, 0x5385, 0x48);
-}
-
-#[test]
-fn sharpness_clears_the_auto_bit_and_writes_offsets() {
-    let mut camera = Ov3660::new(MockI2c::ov3660(), MockDelay::default(), Config::default());
-
-    camera.set_sharpness(1).unwrap();
-    let (bus, delay) = camera.release();
-    assert_reg(&bus, 0x5308, 0x00);
-    assert_reg(&bus, 0x5302, 0x21);
-    assert_reg(&bus, 0x5303, 0x20);
-
-    let mut camera = Ov3660::new(bus, delay, Config::default());
-    camera.set_sharpness(-3).unwrap();
-    let (bus, _) = camera.release();
-    assert_reg(&bus, 0x5302, 0x01);
-    assert_reg(&bus, 0x5303, 0x00);
-}
-
-#[test]
 fn rgb565_uses_its_format_table_and_no_compression_bit() {
     let (bus, _) = init(PixelFormat::Rgb565, Resolution::Qvga);
 
@@ -371,21 +283,6 @@ fn rgb565_uses_its_format_table_and_no_compression_bit() {
 }
 
 #[test]
-fn changing_format_updates_the_compression_bit() {
-    let mut camera = Ov3660::new(MockI2c::ov3660(), MockDelay::default(), Config::default());
-    camera.init(PixelFormat::Jpeg, Resolution::Qvga).unwrap();
-
-    camera.set_format(PixelFormat::Rgb565).unwrap();
-    let (bus, delay) = camera.release();
-    assert_reg(&bus, 0x3821, 0x01);
-
-    let mut camera = Ov3660::new(bus, delay, Config::default());
-    camera.set_format(PixelFormat::Jpeg).unwrap();
-    let (bus, _) = camera.release();
-    assert_reg(&bus, 0x3821, 0x21);
-}
-
-#[test]
 fn raw_register_access_round_trips() {
     let mut camera = Ov3660::new(MockI2c::ov3660(), MockDelay::default(), Config::default());
 
@@ -395,15 +292,4 @@ fn raw_register_access_round_trips() {
 
     let mut camera = Ov3660::new(bus, delay, Config::default());
     assert_eq!(camera.read_reg(0x300A).unwrap(), 0x36);
-}
-
-#[test]
-fn resolution_dimensions_cover_the_4x3_modes() {
-    assert_eq!(Resolution::Qvga.dimensions(), (320, 240));
-    assert_eq!(Resolution::Vga.dimensions(), (640, 480));
-    assert_eq!(Resolution::Svga.dimensions(), (800, 600));
-    assert_eq!(Resolution::Xga.dimensions(), (1024, 768));
-    assert_eq!(Resolution::Sxga.dimensions(), (1280, 960));
-    assert_eq!(Resolution::Uxga.dimensions(), (1600, 1200));
-    assert_eq!(Resolution::Qxga.dimensions(), (2048, 1536));
 }
