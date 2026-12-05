@@ -24,6 +24,7 @@ members = [
     "bh1750",
     "apds9930",
     "pmw3610",
+    "ov3660",
 ]
 
 exclude = ["template"]
